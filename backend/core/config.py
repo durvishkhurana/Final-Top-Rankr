@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     ai_daily_limit_global: int = 500
     llm_price_in_per_million: float = 0.0
     llm_price_out_per_million: float = 0.0
+    # Offline demo: fixed answers from ai/demo.py instead of a provider (no key, no network)
+    ai_demo: bool = False
 
     # Browser integrity signals of tests are deleted after this many days
     integrity_log_retention_days: int = 30

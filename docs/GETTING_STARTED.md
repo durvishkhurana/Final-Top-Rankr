@@ -31,6 +31,7 @@ Open `.env` in any editor and change these lines:
 | `POSTGRES_PASSWORD` | Any password, and the **same** password in place of `change-me` inside `DATABASE_URL` |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Optional: your own admin account. The demo data also has one (step 4) |
 | `GROQ_API_KEY`, `GEMINI_API_KEY` | Optional: free keys from <https://console.groq.com/keys> and <https://aistudio.google.com/apikey>. Without them everything works except the AI buttons |
+| `AI_DEMO` | Optional: `true` makes every AI feature answer with fixed offline demo text, with no key and no network. Good for a demo without internet |
 
 Optional: if a teammate gives you `f_ref.json`, put it in a folder called `data/` in
 the project. Scores on the problems without a known optimum are then measured against
@@ -70,13 +71,16 @@ All demo accounts use the password printed in step 3.
 | Research | Compare entries on STD-001, dimension 5; downloads in CSV, JSON, LaTeX and IOHanalyzer format |
 | Contests | **Weekly Challenge** (running, five entrants), **Course Sprint** (closed, with a final ranking on held-out instances), **Invitational** (starts in three days, invite only) |
 | Courses (as instructor) | **Optimization Algorithms** (six students) and **Metaheuristics Lab** (four), each with an invite code and a progress dashboard. The code-similarity panel for STD-001, dimension 5, shows one pair of students with near-identical code |
-| Tests (as instructor) | **Quiz 1**: closed and graded, with five attempts, one reasoning answer still to grade by hand, integrity events and a grade audit log. **Quiz 2**: open now, so a student can take it. **Lab test**: a draft to edit |
+| Tests (as instructor) | **Quiz 1**: closed and graded, with five attempts, AI follow-up questions and their answers, AI grades on the reasoning answers (two overridden by the instructor), one flagged contradiction, integrity events, a grade audit log and viva questions for three students. The similarity panel also has an AI second opinion. **Quiz 2**: open now, so a student can take it. **Lab test**: a draft to edit, with AI-suggested distractors on a multiple-choice question and an AI-drafted pool of phrasings waiting for approval |
 | Tests (as a student) | `demo1` sees the graded Quiz 1 and can take Quiz 2 |
 | Contribute (as a student) | `demo4` has an approved problem (now in the catalogue, with entries), `demo7` one waiting for review, `demo8` one that failed its automatic check |
 | Admin (as admin) | Users and roles, problem visibility, baselines, the contribution waiting for review, starting an AI challenger |
 
-The AI features (algorithm analysis, run coach, write-up, distractors, viva questions,
-the problem builder and the AI challenger) need a key from step 2 and are tried live.
+The demo data was made with the offline demo answers, so AI content is already on the
+pages: algorithm analysis and run coach on the Course Sprint STD-001 submissions, an
+AI-built contribution from `demo2`, an AI baseline on STD-001 and an AI challenger with
+four generations on STD-002. To press the AI buttons live, add a key or set `AI_DEMO=true`
+(step 2).
 
 ## 6. Test checklist
 

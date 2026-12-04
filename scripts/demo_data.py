@@ -5,8 +5,9 @@ closed, open now, draft) and contributed problems in every review state.
 It goes through the real API in this process, signed in as each demo user, so the data
 is exactly what the app itself would store. Queued jobs (judging, contest finalisation,
 smoke tests, grading) run right here on trusted built-in code, without a container.
-AI features are switched off while seeding: no provider calls are made, and reasoning
-answers are graded by the demo instructor by hand.
+AI features use the offline demo answers (ai/demo.py) while seeding, so follow-up
+questions, AI grades, notes, viva questions and a challenger lineage exist without any
+provider call.
 """
 
 from collections.abc import AsyncIterator
@@ -16,7 +17,13 @@ from typing import Any
 
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
-from worker.main import finalise_contest, grade_attempt, judge_submission, smoke_contribution
+from worker.main import (
+    evolve_challenger,
+    finalise_contest,
+    grade_attempt,
+    judge_submission,
+    smoke_contribution,
+)
 
 from api.deps import get_enqueue
 from api.main import app
@@ -27,7 +34,8 @@ from exams import numeric
 from judge import baselines, templates
 
 JOBS = {"judge_submission": judge_submission, "finalise_contest": finalise_contest,
-        "smoke_contribution": smoke_contribution, "grade_attempt": grade_attempt}
+        "smoke_contribution": smoke_contribution, "grade_attempt": grade_attempt,
+        "evolve_challenger": evolve_challenger}
 DE, ES = templates.source("minimal_de"), templates.source("one_plus_one_es")
 RANDOM, CMAES = templates.source("random_search"), baselines.source("cmaes")
 # a custom optimizer and a renamed copy of it, for the course's code-similarity panel
@@ -70,7 +78,7 @@ async def seed_activity(password: str, students: list[str], instructor: str, adm
                         ) -> dict[str, str]:
     """Returns what to print: invite codes and where to look."""
     s = get_settings()
-    s.groq_api_key = s.gemini_api_key = ""
+    s.groq_api_key = s.gemini_api_key, s.ai_demo = "", "", True
     s.submit_cooldown_sec, s.submit_daily_cap = 0, 10_000
     app.dependency_overrides[get_enqueue] = lambda: _run
     now = datetime.now(UTC)
@@ -111,7 +119,10 @@ async def seed_activity(password: str, students: list[str], instructor: str, adm
                                                json={"code": course["invite_code"]}))
                         await _ok(await c.post(f"/api/contests/{sprint['id']}/join", json={}))
                         code = [CUSTOM, COPIED, ES, DE, CMAES, RANDOM][i]
-                        await _submit(c, "STD-001", 5, code, sprint["id"])
+                        sub = await _submit(c, "STD-001", 5, code, sprint["id"])
+                        # AI notes on the submission page: algorithm analysis and run coach
+                        await _ok(await c.post(f"/api/submissions/{sub['id']}/analysis"))
+                        await _ok(await c.post(f"/api/submissions/{sub['id']}/coach"))
                         await _submit(c, "TR-001", 5, [DE, ES, CMAES, RANDOM, DE, ES][i],
                                       sprint["id"])
                     if i >= 4:
@@ -165,14 +176,20 @@ async def seed_activity(password: str, students: list[str], instructor: str, adm
                     await c.put(f"/api/answers/{a_num['id']}", json={
                         "response": f"{value:.5f}" if i < 3 else f"{value + 1:.5f}",
                         "time_ms": 40_000})
-                    await c.put(f"/api/answers/{a_why['id']}", json={
+                    saved = await _ok(await c.put(f"/api/answers/{a_why['id']}", json={
                         "response": ["The step size shrank until it stopped moving.",
                                      "Selection kept only the best point, so the population "
                                      "lost diversity.",
                                      "It never restarts once it is stuck in a basin.",
                                      "Not sure, maybe the budget ran out.",
                                      "Random sampling does not use what it has learned."][i],
-                        "time_ms": 60_000, "paste_chars": 120 if i == 3 else 0})
+                        "time_ms": 60_000, "paste_chars": 120 if i == 3 else 0}))
+                    if saved["follow_up"] and i != 4:  # one student leaves it blank
+                        await c.put(f"/api/answers/{a_why['id']}/follow-up", json={
+                            "response": ["I would restart with a larger step once it stalls.",
+                                         "A bigger population keeps more different points.",
+                                         "The curve would keep dropping after the restart.",
+                                         "More budget, so it would be better I think."][i]})
                     events = [{"kind": "tab_hidden", "at": iso(timedelta(minutes=-30)),
                                "duration_ms": 4000}] if i in (1, 3) else []
                     if i == 3:
@@ -186,12 +203,19 @@ async def seed_activity(password: str, students: list[str], instructor: str, adm
                 reasoning = list(await session.scalars(
                     select(Answer.id).join(Question, Question.id == Answer.question_id)
                     .where(Question.id == why["id"]).order_by(Answer.id)))
-            for answer_id, (score, reason) in zip(reasoning, [
-                    (4, "Correct cause, linked to the code."), (3, "Right idea, not specific."),
-                    (4, "Correct."), (1, "Guess; does not match the runs.")], strict=False):
+            for answer_id, (score, reason) in zip(reasoning[1:3], [
+                    (3.5, "Right idea; the follow-up shows it understands the fix."),
+                    (4, "Correct cause, linked to the code.")], strict=False):
                 await _ok(await teacher.post(f"/api/answers/{answer_id}/grade",
                                              json={"score": score, "reason": reason}))
             await _ok(await teacher.patch(base, json={"status": "closed"}))
+            for result in (await _ok(await teacher.get(f"{base}/results")))[:3]:
+                await _ok(await teacher.post(f"/api/attempts/{result['id']}/viva"))
+            pairs = await _ok(await teacher.get(f"/api/courses/{course['id']}/similarity",
+                                                params={"problem_id": "STD-001", "dim": 5}))
+            if pairs:
+                await _ok(await teacher.post(f"/api/courses/{course['id']}/similarity/opinion",
+                                             json={"a": pairs[0]["a"], "b": pairs[0]["b"]}))
 
             open_quiz = await _ok(await teacher.post("/api/tests", json={
                 "course_id": course["id"], "title": "Quiz 2: precision (demo, open now)",
@@ -212,6 +236,24 @@ async def seed_activity(password: str, students: list[str], instructor: str, adm
             await _ok(await teacher.post(f"/api/tests/{draft['id']}/questions", json={
                 "kind": "mcq", "prompt": "Which pack models exam timetabling?", "points": 1,
                 "data": {"choices": ["RW-001", "RW-002", "RW-003"], "correct": 0}}))
+            mcq = await _ok(await teacher.post(f"/api/tests/{draft['id']}/questions", json={
+                "kind": "mcq", "prompt": "Which step keeps the better of parent and trial in "
+                                        "differential evolution?", "points": 1,
+                "data": {"choices": ["selection", "mutation"], "correct": 0}}))
+            extra = await _ok(await teacher.post(
+                f"/api/tests/{draft['id']}/questions/{mcq['id']}/distractors"))
+            await _ok(await teacher.put(f"/api/tests/{draft['id']}/questions/{mcq['id']}", json={
+                "kind": "mcq", "prompt": mcq["prompt"], "points": 1,
+                "data": {"choices": ["selection", "mutation", *extra["distractors"]],
+                         "correct": 0}}))
+            lab_why = await _ok(await teacher.post(f"/api/tests/{draft['id']}/questions", json={
+                "kind": "reasoning", "points": 3,
+                "prompt": "Your run stopped improving after {last_improvement_evals} "
+                          "evaluations. Why?",
+                "data": {"problem_id": "RW-001", "dim": 10,
+                         "rubric": "Links the stall to a mechanism in the student's code."}}))
+            await _ok(await teacher.post(
+                f"/api/tests/{draft['id']}/questions/{lab_why['id']}/pool"))
 
         # contributed problems: approved and used, waiting for review, failed its check
         contributions = []
@@ -229,9 +271,22 @@ async def seed_activity(password: str, students: list[str], instructor: str, adm
                              "lower": -1, "upper": 1, "dims": [5]})]:
             async with _signed_in(students[i], password) as c:
                 contributions.append(await _ok(await c.post("/api/contributions", json=body)))
+        async with _signed_in(students[1], password) as c:
+            await _ok(await c.post("/api/contributions/build", json={
+                "text": "A sphere where each coordinate is weighted by its index."}))
         async with _signed_in(admin, password) as boss:
             approved = await _ok(await boss.post(
                 f"/api/admin/contributions/{contributions[0]['id']}/approve"))
+            # AI entries are bot-owned and survive reset.py, so they are made only once
+            if not await _ok(await boss.get("/api/challengers",
+                                            params={"problem_id": "STD-002", "dim": 5})):
+                await _ok(await boss.post("/api/admin/problems/STD-001/ai-baseline",
+                                          json={"dim": 5}))
+                # an evolving AI challenger with a few generations for the lineage view
+                bot = await _ok(await boss.post("/api/challengers",
+                                                json={"problem_id": "STD-002", "dim": 5}))
+                for _ in range(3):
+                    await _ok(await boss.post(f"/api/challengers/{bot['id']}/evolve"))
         for i, code in enumerate([DE, ES, CMAES]):
             async with _signed_in(students[i], password) as c:
                 await _submit(c, approved["problem_id"], 5, code)

@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 import pytest
 from httpx import AsyncClient
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from worker.main import smoke_contribution
@@ -223,3 +224,39 @@ async def test_provider_down_falls_back_to_the_other(
     log = list(await session.scalars(select(LlmCall).order_by(LlmCall.id)))
     assert [(c.provider, c.ok) for c in log] == [("groq", False), ("gemini", True)]
     assert log[0].error == "groq request failed (HTTPStatusError)"
+
+
+def test_demo_answers_match_every_schema() -> None:
+    from ai import demo, features
+    from judge import baselines, templates
+
+    schemas: dict[str, type[BaseModel]] = {"analysis": features.Analysis, "coach": features.Coach,
+               "ai_baseline": features.BaselineCode, "challenger": features.ChallengerCode,
+               "problem_builder": features.BuiltProblem, "distractors": features.Distractors,
+               "phrasings": features.Phrasings, "follow_up": features.FollowUp,
+               "grading": features.Grade, "viva": features.Viva,
+               "similarity": features.SimilarityOpinion, "writeup": features.WriteUp}
+    codes = {name: templates.source(name) for name in templates.TEMPLATES}
+    codes["cmaes"] = baselines.source("cmaes")
+    assert {demo.family(c) for c in codes.values()} == set(demo.ANALYSIS)
+    for feature, schema in schemas.items():
+        for code in codes.values():
+            schema.model_validate(demo.answer(feature, f"x\n```python\n{code}\n```\n"))
+    weak = demo.answer("grading", "Answer: not sure, maybe the budget\nFollow-up question: x")
+    assert weak["contradiction"] and weak["level"] < 0.5
+    assert not any(ch.isdigit() for ch in demo.answer("writeup", "")["text"])
+
+
+async def test_demo_mode_answers_without_a_provider(client: AsyncClient, queued: list[int],
+                                                    fake: Fake, session: AsyncSession) -> None:
+    s = get_settings()
+    s.groq_api_key, s.gemini_api_key, s.ai_demo = "", "", True
+    try:
+        await signup(client, "ada")
+        sub = await submit(client, queued, "STD-001", RANDOM)
+        note = (await client.post(f"/api/submissions/{sub['id']}/analysis")).json()
+        assert note["content"]["family"] == "random search"
+        assert not fake.calls
+        assert await session.scalar(select(LlmCall.provider)) == "demo"
+    finally:
+        s.groq_api_key, s.gemini_api_key, s.ai_demo = "test-groq", "test-gemini", False
