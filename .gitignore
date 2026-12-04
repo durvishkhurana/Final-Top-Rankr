@@ -38,3 +38,6 @@ data/
 
 # WSL distribution disk (Docker Engine lives inside it)
 .wsl/
+
+# Monaco editor files, copied from node_modules by `npm run monaco` (served offline)
+frontend/public/monaco/

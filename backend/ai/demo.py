@@ -150,9 +150,8 @@ def answer(feature: str, prompt: str) -> dict[str, Any]:
                 "rationale": "Names a concrete cause in the code, as the rubric asks."
                 if strong and not unsure else "Does not tie the cause to the student's code.",
                 "confidence": 0.4 if unsure else 0.8, "contradiction": unsure,
-                "contradiction_note": "the answer blames the budget, but the run facts show "
-                                      "it stopped improving well before the end" if unsure
-                                      else ""}
+                "contradiction_note": "the answer guesses at a cause instead of pointing to "
+                                      "anything in the code" if unsure else ""}
     if feature == "viva":
         return {"questions": [
             f"Walk me through one iteration of your {fam} loop.",
@@ -166,8 +165,16 @@ def answer(feature: str, prompt: str) -> dict[str, Any]:
                            "differ." if high else "Both follow the same textbook algorithm, "
                            "but details differ."}
     if feature == "writeup":
-        return {"text": "Entry [A] reached the best results on this problem, and its lead over "
-                        "the other entries is statistically significant with a large effect.\n\n"
-                        "The remaining comparisons are inconclusive: the data cannot tell "
-                        "those entries apart."}
+        # restates the platform's verdicts, so the text is true for any comparison
+        _, found, tail = prompt.partition("Facts (JSON):")
+        facts = json.loads(tail) if found else {}
+        order = facts.get("order_by_mean_aocc_best_first") or ["A"]
+        lines = [f"Entry [{order[0]}] reached the best mean result on this problem."]
+        for p in facts.get("pairs", []):
+            a, b = p["pair"].split(" vs ")
+            lines.append(f"[{p['verdict'][0]}] is significantly better than "
+                         f"[{b if p['verdict'][0] == a else a}], with a {p['effect_size']} "
+                         "effect." if "significantly" in p["verdict"] else
+                         f"The data cannot tell [{a}] and [{b}] apart.")
+        return {"text": " ".join(lines)}
     raise ValueError(f"no demo answer for {feature}")
