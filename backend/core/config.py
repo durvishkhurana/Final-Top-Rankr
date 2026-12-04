@@ -12,6 +12,8 @@ class Settings(BaseSettings):
 
     app_env: str = "development"
     frontend_url: str = "http://localhost:3000"
+    # Public address of a tunnel to this machine (scripts/tunnel.ps1); also allowed to write
+    tunnel_url: str = ""
 
     jwt_secret: str
     jwt_access_ttl_min: int = 15

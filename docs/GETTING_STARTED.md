@@ -60,6 +60,12 @@ All demo accounts use the password printed in step 3.
 | Instructor | `instructor@example.org` | Owns both demo courses, the contests and the tests |
 | Students | `demo1@example.org` to `demo8@example.org` | Submissions, contest entries, test attempts |
 
+To share your running copy with others for a while (Windows), save
+`cloudflared-windows-amd64.exe` from <https://github.com/cloudflare/cloudflared/releases/latest>
+as `.cache\bin\cloudflared.exe`, then run
+`powershell -ExecutionPolicy Bypass -File scripts\tunnel.ps1`. It prints a temporary public
+https link that works while your computer and the tunnel stay on.
+
 ## 5. What the demo data contains
 
 | Page | What to look at |
