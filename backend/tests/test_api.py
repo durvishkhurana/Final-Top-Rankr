@@ -317,3 +317,21 @@ async def test_curves_and_activity(client: AsyncClient, queued: list[int],
 
     days = (await client.get(f"/api/users/{ada['id']}/activity")).json()
     assert len(days) == 1 and days[0]["count"] == 1
+
+
+async def test_writes_from_other_origins_are_refused_except_the_tunnel(client: AsyncClient
+                                                                        ) -> None:
+    tunnel = "https://demo-words.trycloudflare.com"
+    body = {"email": "nobody@example.org", "password": "x"}
+
+    async def login(origin: str) -> int:
+        r = await client.post("/api/auth/login", json=body, headers={"origin": origin})
+        return r.status_code
+
+    assert await login(tunnel) == 403
+    get_settings().tunnel_url = tunnel
+    try:
+        assert await login(tunnel) != 403
+        assert await login("https://evil.example") == 403
+    finally:
+        get_settings().tunnel_url = ""

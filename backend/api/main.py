@@ -48,8 +48,9 @@ async def reject_cross_site_writes(
 ) -> Response:
     # Auth is cookie-based, so state-changing requests from another origin are refused.
     origin = request.headers.get("origin")
+    s = get_settings()
     if (request.method not in ("GET", "HEAD", "OPTIONS") and origin
-            and origin != get_settings().frontend_url):
+            and origin not in (s.frontend_url, s.tunnel_url or s.frontend_url)):
         return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
     return await call_next(request)
 
