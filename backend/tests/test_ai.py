@@ -245,6 +245,10 @@ def test_demo_answers_match_every_schema() -> None:
     weak = demo.answer("grading", "Answer: not sure, maybe the budget\nFollow-up question: x")
     assert weak["contradiction"] and weak["level"] < 0.5
     assert not any(ch.isdigit() for ch in demo.answer("writeup", "")["text"])
+    facts = {"order_by_mean_aocc_best_first": ["B", "A"], "pairs": [
+        {"pair": "A vs B", "verdict": "B is significantly better", "effect_size": "large"}]}
+    text = demo.answer("writeup", "Facts (JSON):\n" + json.dumps(facts))["text"]
+    assert "[B] is significantly better than [A]" in text
 
 
 async def test_demo_mode_answers_without_a_provider(client: AsyncClient, queued: list[int],
