@@ -19,7 +19,7 @@ Get-Process cloudflared -ErrorAction SilentlyContinue | Stop-Process  # one tunn
 $log = "$repo\.cache\tunnel.log"
 Remove-Item $log -ErrorAction SilentlyContinue
 $tunnel = Start-Process $exe -ArgumentList "tunnel", "--no-autoupdate", "--url", "http://localhost:3000" `
-    -RedirectStandardError $log -WindowStyle Hidden -PassThru
+    -RedirectStandardError $log -RedirectStandardOutput "$log.out" -WindowStyle Hidden -PassThru
 
 $url = $null
 for ($i = 0; $i -lt 60 -and -not $url; $i++) {
