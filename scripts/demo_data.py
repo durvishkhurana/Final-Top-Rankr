@@ -78,7 +78,7 @@ async def seed_activity(password: str, students: list[str], instructor: str, adm
                         ) -> dict[str, str]:
     """Returns what to print: invite codes and where to look."""
     s = get_settings()
-    s.groq_api_key = s.gemini_api_key, s.ai_demo = "", "", True
+    s.groq_api_key, s.gemini_api_key, s.ai_demo = "", "", True
     s.submit_cooldown_sec, s.submit_daily_cap = 0, 10_000
     app.dependency_overrides[get_enqueue] = lambda: _run
     now = datetime.now(UTC)
