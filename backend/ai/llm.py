@@ -24,6 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.config import Settings, get_settings
 from db.models import LlmCall
 
+from . import demo
+
 PROMPTS = Path(__file__).parent / "prompts"
 TRANSPORT: httpx.AsyncBaseTransport | None = None  # tests replace the network here
 
@@ -50,7 +52,7 @@ def render(prompt: str, **variables: Any) -> str:
 
 def enabled(s: Settings | None = None) -> bool:
     s = s or get_settings()
-    return bool(s.groq_api_key or s.gemini_api_key)
+    return bool(s.ai_demo or s.groq_api_key or s.gemini_api_key)
 
 
 async def _groq(client: httpx.AsyncClient, s: Settings, prompt: str) -> tuple[str, int, int]:
@@ -118,6 +120,14 @@ async def ask(session: AsyncSession, *, feature: str, prompt: str, schema: type[
 
     if not enabled(s):
         raise AiDisabled
+    if s.ai_demo:
+        answer = schema.model_validate(demo.answer(feature, prompt))
+        session.add(LlmCall(feature=feature, provider="demo", model="demo", user_id=user_id,
+                            cache_key=key, ok=True, cached=False, tokens_in=0, tokens_out=0,
+                            latency_ms=0, cost_usd=0.0, error="",
+                            response=answer.model_dump_json()))
+        await session.commit()
+        return answer
     if user_id is not None and await remaining_today(session, user_id) <= 0:
         raise AiLimit("The daily limit for AI features has been reached. Try again tomorrow.")
 

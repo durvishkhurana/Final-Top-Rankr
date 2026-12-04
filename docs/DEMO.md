@@ -8,8 +8,10 @@ prints the demo logins once: the admin `admin@example.org`, the instructor
 all sharing one generated password. The demo data already holds courses, contests, tests
 and contributed problems, so each step below can also be shown on existing entries.
 
-The AI steps need `GROQ_API_KEY` or `GEMINI_API_KEY` in `.env`. Without them the rest of
-the demo works and the AI buttons say the features are off.
+The AI steps need `GROQ_API_KEY` or `GEMINI_API_KEY` in `.env`, or `AI_DEMO=true` for an
+offline demo: every AI feature then answers with fixed demo text, with no key and no
+network. Without either, the rest of the demo works and the AI buttons say the features
+are off.
 
 ## 1. The catalogue (signed out, 1 minute)
 
